@@ -1,4 +1,4 @@
-const { SeoLocationPage, Service, ServiceArea } = require("../models");
+const { SeoLocationPage, Service, ServiceArea, Category } = require("../models");
 const { Op } = require("sequelize");
 const axios = require("axios");
 const fs = require("fs");
@@ -1407,7 +1407,7 @@ exports.quickAddLocation = async (req, res) => {
 // POST /api/seo-pages/services
 exports.quickAddService = async (req, res) => {
   try {
-    const { title, shortDescription = "", price = 499, categoryId = 1 } = req.body;
+    const { title, shortDescription = "", price = 499, categoryId } = req.body;
     if (!title || !title.trim()) {
       return res.status(400).json({
         success: false,
@@ -1429,11 +1429,23 @@ exports.quickAddService = async (req, res) => {
       });
     }
 
+    // Resolve a valid Category ID so the foreign key constraint never fails
+    let category = categoryId ? await Category.findByPk(categoryId) : null;
+    if (!category) {
+      category = await Category.findOne({ order: [["id", "ASC"]] });
+    }
+    if (!category) {
+      category = await Category.create({
+        name: "General Services",
+        description: "General home & appliance repair services",
+      });
+    }
+
     service = await Service.create({
       title: trimmedTitle,
       shortDescription: shortDescription || `${trimmedTitle} by Repair Saathi`,
       price: price || 499,
-      categoryId: categoryId || 1,
+      categoryId: category.id,
       status: "active",
       rateType: "fixed",
     });
