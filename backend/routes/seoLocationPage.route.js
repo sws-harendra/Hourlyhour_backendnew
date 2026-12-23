@@ -8,6 +8,7 @@ router.get("/locations-summary", controller.getLocationsSummary);
 router.get("/ai-settings", controller.getAiSettings);
 router.post("/ai-settings", controller.saveAiSettings);
 router.post("/generate-ai", controller.generateAiContent);
+router.post("/generate-image", controller.generateAiImage);
 router.post("/humanize", controller.humanizeContent);
 router.post("/bulk-delete", controller.bulkDeletePages);
 router.post("/locations", controller.quickAddLocation);

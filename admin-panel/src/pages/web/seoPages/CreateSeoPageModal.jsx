@@ -22,6 +22,7 @@ import {
   Hash,
   Tag,
   Upload,
+  Search,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import SeoLocationPageService from "../../../services/seoLocationPage.service";
@@ -68,7 +69,30 @@ export default function CreateSeoPageModal({
   const [showAddService, setShowAddService] = useState(false);
   const [showAiSettings, setShowAiSettings] = useState(false);
 
+  // Service dropdown state
+  const [serviceDropdownOpen, setServiceDropdownOpen] = useState(false);
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [confirmDeleteServiceId, setConfirmDeleteServiceId] = useState(null);
+  const [deletingServiceId, setDeletingServiceId] = useState(null);
+  const serviceDropdownRef = useRef(null);
+
   const [keywordInput, setKeywordInput] = useState("");
+
+  // Close service dropdown on outside click
+  useEffect(() => {
+    if (!serviceDropdownOpen) return;
+    const handleClickOutside = (e) => {
+      if (
+        serviceDropdownRef.current &&
+        !serviceDropdownRef.current.contains(e.target)
+      ) {
+        setServiceDropdownOpen(false);
+        setConfirmDeleteServiceId(null);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [serviceDropdownOpen]);
 
   // Load services and locations on open
   useEffect(() => {
@@ -223,14 +247,31 @@ export default function CreateSeoPageModal({
     toast.success(`Added suggested keywords for ${s} in ${l}!`);
   };
 
-  const handleRegenerateImage = () => {
+  const handleRegenerateImage = async () => {
     const s = formData.serviceName || "home appliance";
-    const l = formData.locationName || "Bihar";
-    const seed = Date.now();
-    const prompt = `Professional certified technician inspecting and repairing ${s} home appliance in modern clean Indian living room in ${l}, specialized tools clean uniform 4k realistic photography seed${seed}`;
-    const newImg = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1200&height=675&nologo=true`;
-    updateField("ogImage", newImg);
-    toast.success("Generated new AI image variation!");
+    const l = formData.locationName || "India";
+    setUploadingHeroImg(true);
+    const toastId = toast.loading("Generating photorealistic AI image...");
+    try {
+      const res = await SeoLocationPageService.generateAiImage({
+        serviceName: s,
+        locationName: l,
+        type: "hero",
+      });
+      if (res.success && res.data?.imageUrl) {
+        updateField("ogImage", res.data.imageUrl);
+        toast.success("Generated photorealistic AI image!", { id: toastId });
+      } else {
+        toast.error(res.message || "Could not generate AI image", { id: toastId });
+      }
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || err.message || "Failed to generate AI image",
+        { id: toastId }
+      );
+    } finally {
+      setUploadingHeroImg(false);
+    }
   };
 
   const handleHeroImageUpload = async (e) => {
@@ -329,23 +370,50 @@ export default function CreateSeoPageModal({
     }
   };
 
-  const handleGenerateSectionImage = (index) => {
+  const handleGenerateSectionImage = async (index) => {
     const sec = formData.contentSections?.[index] || {};
     const s = formData.serviceName || "Appliance Repair";
-    const l = formData.locationName || "Patna";
-    const title = sec.title || `${s} in ${l}`;
-    const seed = Date.now() + index;
-    const prompt = `Close-up authentic professional technician performing ${s}, ${title}, clean workspace in ${l}, professional equipment high resolution 4k photography seed${seed}`;
-    const newImg = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=900&height=500&nologo=true`;
-    handleUpdateSection(index, "image", newImg);
-    toast.success(`Generated AI image for Section #${index + 1}!`);
+    const l = formData.locationName || "India";
+    setUploadingSectionImgIdx(index);
+    const toastId = toast.loading(`Generating AI image for Section #${index + 1}...`);
+    try {
+      const res = await SeoLocationPageService.generateAiImage({
+        serviceName: s,
+        locationName: l,
+        type: "section",
+        sectionTitle: sec.title || "",
+        index,
+      });
+      if (res.success && res.data?.imageUrl) {
+        handleUpdateSection(index, "image", res.data.imageUrl);
+        toast.success(`Generated AI image for Section #${index + 1}!`, { id: toastId });
+      } else {
+        toast.error(res.message || "Could not generate section image", { id: toastId });
+      }
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || err.message || "Failed to generate section image",
+        { id: toastId }
+      );
+    } finally {
+      setUploadingSectionImgIdx(null);
+    }
   };
 
   // Handle Service dropdown change
-  const handleServiceChange = (e) => {
-    const val = e.target.value;
+  const handleServiceSelect = (val) => {
     if (val === "__add_new__") {
+      setServiceDropdownOpen(false);
       setShowAddService(true);
+      return;
+    }
+    if (!val) {
+      setFormData((prev) => ({
+        ...prev,
+        serviceId: "",
+        serviceName: "",
+      }));
+      setServiceDropdownOpen(false);
       return;
     }
     const selected = servicesList.find((s) => String(s.id) === String(val));
@@ -380,6 +448,36 @@ export default function CreateSeoPageModal({
         }
         return next;
       });
+    }
+    setServiceDropdownOpen(false);
+    setConfirmDeleteServiceId(null);
+  };
+
+  // Delete an unwanted service from the list
+  const handleDeleteService = async (service) => {
+    setDeletingServiceId(service.id);
+    try {
+      const res = await ServiceService.deleteService(service.id);
+      setServicesList((prev) =>
+        prev.filter((item) => String(item.id) !== String(service.id))
+      );
+      if (String(formData.serviceId) === String(service.id)) {
+        setFormData((prev) => ({
+          ...prev,
+          serviceId: "",
+          serviceName: "",
+        }));
+      }
+      toast.success(res.data?.message || `Deleted "${service.title || service.name}"`);
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message ||
+          err.response?.data?.error ||
+          "Failed to delete service"
+      );
+    } finally {
+      setDeletingServiceId(null);
+      setConfirmDeleteServiceId(null);
     }
   };
 
@@ -674,7 +772,7 @@ export default function CreateSeoPageModal({
   return (
     <>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-        <div className="relative w-full max-w-5xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col my-auto max-h-[94vh] animate-in fade-in zoom-in-95 duration-150">
+        <div className="relative w-full max-w-7xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col my-auto max-h-[94vh] animate-in fade-in zoom-in-95 duration-150">
           {/* Header */}
           <div className="px-6 py-3.5 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
             <div className="flex items-center gap-2.5">
@@ -781,7 +879,7 @@ export default function CreateSeoPageModal({
                 <div className="space-y-4 animate-in fade-in duration-150">
                   {/* Service & Location Selectors */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
+                    <div className="relative" ref={serviceDropdownRef}>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-xs font-semibold text-slate-700">
                           Service <span className="text-red-500">*</span>
@@ -794,19 +892,151 @@ export default function CreateSeoPageModal({
                           <Plus className="w-3 h-3" /> Quick Add
                         </button>
                       </div>
-                      <select
-                        value={formData.serviceId || ""}
-                        onChange={handleServiceChange}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServiceDropdownOpen((o) => !o);
+                          setConfirmDeleteServiceId(null);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all flex items-center justify-between text-left cursor-pointer"
                       >
-                        <option value="">Select service...</option>
-                        {servicesList.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.title || s.name}
-                          </option>
-                        ))}
-                        <option value="__add_new__">+ Add New Service...</option>
-                      </select>
+                        <span
+                          className={
+                            formData.serviceId
+                              ? "text-slate-800 truncate"
+                              : "text-slate-400 truncate"
+                          }
+                        >
+                          {(() => {
+                            const current = servicesList.find(
+                              (s) => String(s.id) === String(formData.serviceId)
+                            );
+                            return current
+                              ? current.title || current.name
+                              : formData.serviceName || "Select service...";
+                          })()}
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                            serviceDropdownOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {serviceDropdownOpen && (
+                        <div className="absolute z-30 mt-1.5 w-full bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden">
+                          <div className="p-2 border-b border-slate-100 bg-slate-50/60">
+                            <div className="relative">
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                              <input
+                                type="text"
+                                value={serviceSearch}
+                                onChange={(e) => setServiceSearch(e.target.value)}
+                                placeholder="Search services..."
+                                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                                autoFocus
+                              />
+                            </div>
+                          </div>
+
+                          <div className="max-h-56 overflow-y-auto divide-y divide-slate-50">
+                            {servicesList
+                              .filter((s) =>
+                                (s.title || s.name || "")
+                                  .toLowerCase()
+                                  .includes(serviceSearch.trim().toLowerCase())
+                              )
+                              .map((s) => {
+                                const isSelected =
+                                  String(formData.serviceId) === String(s.id);
+                                const isConfirming =
+                                  String(confirmDeleteServiceId) === String(s.id);
+                                const isDeleting =
+                                  String(deletingServiceId) === String(s.id);
+
+                                return (
+                                  <div
+                                    key={s.id}
+                                    onClick={() => {
+                                      if (!isConfirming && !isDeleting) {
+                                        handleServiceSelect(s.id);
+                                      }
+                                    }}
+                                    className={`flex items-center justify-between gap-2 px-3 py-2 text-xs sm:text-sm cursor-pointer transition-colors ${
+                                      isSelected
+                                        ? "bg-emerald-50 text-emerald-800 font-semibold"
+                                        : "text-slate-700 hover:bg-slate-50"
+                                    }`}
+                                  >
+                                    <span className="truncate flex-1">
+                                      {s.title || s.name}
+                                    </span>
+
+                                    {isConfirming ? (
+                                      <div
+                                        className="flex items-center gap-1 shrink-0"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        <button
+                                          type="button"
+                                          disabled={isDeleting}
+                                          onClick={() => handleDeleteService(s)}
+                                          className="px-2 py-0.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer inline-flex items-center gap-1"
+                                        >
+                                          {isDeleting ? (
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                          ) : (
+                                            "Delete"
+                                          )}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={isDeleting}
+                                          onClick={() =>
+                                            setConfirmDeleteServiceId(null)
+                                          }
+                                          className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-medium transition-colors cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        title="Delete service"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setConfirmDeleteServiceId(s.id);
+                                        }}
+                                        className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+
+                            {servicesList.filter((s) =>
+                              (s.title || s.name || "")
+                                .toLowerCase()
+                                .includes(serviceSearch.trim().toLowerCase())
+                            ).length === 0 && (
+                              <div className="px-3 py-4 text-center text-xs text-slate-400">
+                                No matching services found
+                              </div>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleServiceSelect("__add_new__")}
+                            className="w-full px-3 py-2 text-left text-xs font-semibold text-blue-600 hover:bg-blue-50 border-t border-slate-100 flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Add New Service...
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div>
@@ -1052,7 +1282,7 @@ export default function CreateSeoPageModal({
 
                         {/* Bottom-left badge */}
                         <div className="absolute bottom-2 left-2 px-2.5 py-1 rounded-md bg-slate-900/85 backdrop-blur-xs text-white text-[11px] font-medium flex items-center gap-1.5 border border-white/10">
-                          {formData.ogImage.includes("pollinations.ai") ? (
+                          {formData.ogImage.includes("/uploads/seo/") ? (
                             <>
                               <Sparkles className="w-3 h-3 text-amber-400" />
                               <span>Photorealistic AI Service Image</span>
@@ -1092,7 +1322,7 @@ export default function CreateSeoPageModal({
                         type="text"
                         value={formData.ogImage || ""}
                         onChange={(e) => updateField("ogImage", e.target.value)}
-                        placeholder="https://image.pollinations.ai/prompt/... or /uploads/... or http://..."
+                        placeholder="https://... or /uploads/..."
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono"
                       />
                     </div>

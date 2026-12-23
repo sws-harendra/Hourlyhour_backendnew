@@ -66,6 +66,12 @@ export const SeoLocationPageService = {
     return res.data;
   },
 
+  // Generate high-quality service image using Gemini / Imagen AI
+  generateAiImage: async (payload) => {
+    const res = await api.post("/seo-pages/generate-image", payload);
+    return res.data;
+  },
+
   // Humanize content (Anti-AI)
   humanizeContent: async (payload) => {
     const res = await api.post("/seo-pages/humanize", payload);
